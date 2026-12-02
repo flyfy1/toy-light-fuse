@@ -1,0 +1,67 @@
+# Light the Fuse
+
+> A string of red firecrackers in a courtyard where firecrackers are banned. Strike the match fast, carry the flame slowly so it does not go out, touch the fuse, and the whole string goes off on its own while red paper covers the ground and every e-bike alarm starts up. A tiny stress-relief toy, no sign-up.
+
+Light the Fuse (放一挂 (zh-CN), Enciende la Mecha (es), Allume la Mèche (fr), 爆竹に火を (ja)) is a free browser toy at https://boom.integ.life/ by Integ Life. It opens straight into play: no sign-up, no download, no ads, no tutorial. It works with a mouse or a touchscreen on phones, tablets and computers.
+
+## How to play
+
+1. Swipe fast across the striker strip on the matchbox to light the match. Too slow and it only scratches; keep scratching slowly and the match snaps, and a new one slides out.
+2. Carry the lit match to the fuse at the bottom of the string, slowly. Rush it and the flame leans back and dies; it shrinks first, so you can see it coming. Hold it too long and it burns down to your fingers.
+3. Touch the fuse. It fizzes for a moment and the whole string goes off by itself from the bottom up, bang after bang, ending with the big one at the top. Red paper covers the ground, smoke hangs in the air and the two scooters underneath start their alarms. Tap a scooter to hush it.
+4. What is left is a bare, charred cord. Tap Hang another string, or the pole, for the next one: 60 bangs, then 100, then 200. Tap a dud on the ground if you dare, and keep an eye on the notice on the wall: the management keeps adding to it.
+
+## Facts
+
+- URL: https://boom.integ.life/
+- Price: free
+- Platforms: any modern web browser (desktop and mobile)
+- Languages: English, 简体中文 (Simplified Chinese), Español, Français and 日本語 (Japanese), picked from the browser language (default English)
+- Sound: synthesised live with the Web Audio API; vibration on Android
+- Made by: Integ Life (https://integ.life/), first published 2026-12-02
+
+## FAQ
+
+**Are firecrackers really banned?**
+In many Chinese cities they are, especially in residential compounds. These are digital, so the management cannot do anything about it.
+
+**Why does the flame keep going out?**
+You are moving it too fast. A match flame dies when you rush it, here as in real life. Carry it slowly and it recovers.
+
+**What is a dud?**
+A firecracker that did not go off. Do not pick it up.
+
+**Is Light the Fuse free?**
+Yes. It is free, with no sign-up, no download and no ads. It runs in any modern browser on phones, tablets and computers.
+
+**Does it have sound and vibration?**
+Yes. The strike of the match, the fizz of the fuse, every bang and the scooter alarms are synthesised live with the Web Audio API; there are no audio files. On Android phones the bangs are also felt as vibration; iPhone browsers do not support web vibration.
+
+**Which languages does it support?**
+English, 简体中文 (Simplified Chinese), Español, Français and 日本語 (Japanese). The language is picked automatically from your browser settings; any other language falls back to English.
+
+**Who made it?**
+Integ Life (integ.life). Light the Fuse is one of 17 small stress-relief toys, together with Charge Burst, Void Harvest, Glass Smash, Chain Pop, Knock on Wood, Lap Cat, Squishy Bun, Scratch That, Peel Off, Give It a Twirl, Tablecloth Trick, Smooth as Silk, Crispy Squish, Rubber Stamp, Perfect Pour, The Middle Scoop. More games are at games.integ.life.
+
+**Is any personal data collected?**
+No account and no personal data. At most, anonymous usage statistics (page views and play counts) are collected.
+
+## Related
+
+- [Charge Burst](https://charge.integ.life/): Hold to annoy a pufferfish until it puffs up and blows its spines off.
+- [Void Harvest](https://void.integ.life/): Your cursor is a black hole: swallow the socks, receipts, client emails and Monday. Sometimes it gives one sock back.
+- [Glass Smash](https://smash.integ.life/): Smash a pane of glass with the word you hate written on it.
+- [Chain Pop](https://pop.integ.life/): A sheet of parcel bubble wrap that never runs out. One bubble refuses to pop.
+- [Knock on Wood](https://knock.integ.life/): Tap a wooden fish. Merit +1.
+- [Lap Cat](https://purr.integ.life/): Pet a soft, purring cat on your screen. Mind the belly.
+- [Squishy Bun](https://squish.integ.life/): Squeeze a soft mochi bun. It slowly forgives you.
+- [Scratch That](https://scratch.integ.life/): Scratch the silver off a card. Win a nap.
+- [Peel Off](https://peel.integ.life/): Peel the film off a brand-new phone. Then try to put the film down.
+- [Give It a Twirl](https://twirl.integ.life/): A new skirt on a dress form. Swipe to spin it and watch the hem fly out flat.
+- [Tablecloth Trick](https://yoink.integ.life/): Whip a silk tablecloth out from under Mum's bowls. Fast, or everything goes with it.
+- [Smooth as Silk](https://silk.integ.life/): A silk curtain at an open window. Drag it, let go, watch it fall back.
+- [Crispy Squish](https://crunch.integ.life/): Crack the fried crust off a squishy. Three minutes in the fryer, three seconds in your hand.
+- [Rubber Stamp](https://stamp.integ.life/): Swipe a memo away. The stamp does the rest.
+- [Perfect Pour](https://pour.integ.life/): Pour a beer at a night-market table. Hold to pour, tilt the glass, aim for seven parts beer to three parts foam.
+- [The Middle Scoop](https://scoop.integ.life/): Half a watermelon and a spoon. Eat the middle scoop, or leave it for someone.
+- [Integ Games](https://games.integ.life/): more browser games

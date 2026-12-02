@@ -1,7 +1,7 @@
 // Light the Fuse: the painted pieces. The courtyard (wall, window, notice, ground, drain, scooters, matchbox)
 // is baked once per resize as albedo: the colours under plain white light. draw.ts multiplies the frame by a
 // light map (cool night ambient, the lamp, the match, every bang), so a bang really lights the bricks.
-import { BOX, NOTICE, rng, STRIP } from './sim'
+import { BOX, NOTICE, rng, SCOOTERS_AT, STRIP } from './sim'
 
 export const RED = '#D2201C'
 export const RED_D = '#8E0F12'
@@ -392,16 +392,6 @@ function paintScooter(g: CanvasRenderingContext2D, x: number, y: number, k: numb
     g.beginPath()
     g.arc(cx, 86, 6, 0, Math.PI * 2)
     g.fill()
-    // spokes of a cast wheel
-    g.strokeStyle = '#4C4F58'
-    g.lineWidth = 1.6
-    g.beginPath()
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + 0.3
-      g.moveTo(cx, 86)
-      g.lineTo(cx + Math.cos(a) * 7, 86 + Math.sin(a) * 7)
-    }
-    g.stroke()
     g.fillStyle = '#8A8E98'
     g.beginPath()
     g.arc(cx, 86, 2, 0, Math.PI * 2)
@@ -509,26 +499,22 @@ function paintScooter(g: CanvasRenderingContext2D, x: number, y: number, k: numb
   // the tail lamp lens (unlit: dull amber-red)
   g.fillStyle = '#5A2A1A'
   g.beginPath()
-  g.roundRect(136, 56, 5, 8, 1.5)
+  g.roundRect(134, 54, 8, 11, 2)
   g.fill()
   g.restore()
 }
 
 /** the scooters: where each one's tail lamp and mirror are, in design px (for the emissive pass) */
-export const SCOOTERS = [
-  { x: -38, y: 738, k: 0.84 },
-  { x: -20, y: 754, k: 0.86 },
-  { x: -2, y: 770, k: 0.88 },
-].map((s) => ({
+export const SCOOTERS = SCOOTERS_AT.map((s) => ({
   ...s,
-  lamp: [s.x + 138.5 * s.k, s.y - 101 * s.k + 60 * s.k] as [number, number],
+  lamp: [s.x + 138 * s.k, s.y - 101 * s.k + 59.5 * s.k] as [number, number],
   mirror: [s.x + 49 * s.k, s.y - 101 * s.k - 2 * s.k] as [number, number],
 }))
 
 function paintScooters(g: CanvasRenderingContext2D) {
   // a contact shadow for the row
   g.save()
-  g.translate(48, 760)
+  g.translate(60, 766)
   g.scale(1, 0.25)
   const sh = g.createRadialGradient(0, 0, 4, 0, 0, 120)
   sh.addColorStop(0, 'rgba(0,0,0,0.55)')
@@ -536,11 +522,10 @@ function paintScooters(g: CanvasRenderingContext2D) {
   g.fillStyle = sh
   g.fillRect(-120, -120, 240, 240)
   g.restore()
-  // a white one at the back, a red one, a dark blue one in front
+  // a white one at the back, a red one in front
   const cols = [
     ['#B8B6AE', '#E4E2DA'],
-    ['#8E2A26', '#D07060'],
-    ['#2E3646', '#8C9AB4'],
+    ['#9A2C26', '#D87A68'],
   ]
   SCOOTERS.forEach((s, i) => paintScooter(g, s.x, s.y, s.k, cols[i][0], cols[i][1]))
 }
@@ -659,8 +644,8 @@ function tube(g: CanvasRenderingContext2D, w: number, h: number, dark: number, b
   g.fillRect(0, 0, w, 1.4)
 }
 
-export function paintSprites() {
-  const K = 4
+/** K: sprite px per design px; painted at the screen's own scale so drawing them is a plain copy */
+export function paintSprites(K = 4) {
   const front = sprite(11, 28, K, (g) => {
     g.translate(1, 1)
     tube(g, 9, 26, 0, [19])

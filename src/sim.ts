@@ -24,7 +24,20 @@ export const REST = { x: 268, y: 779, ang: -0.62 }
 const HOLD_ANG = 1.05
 /** a tube's angle off the string's axis (deg) */
 const SPREAD = 55
-export const FLAME_VIS = 1.25
+export const FLAME_VIS = 1.5
+/** the bare cord left after a string (arc length from the tie) */
+export const SPENT = 110
+/** the scooters (two): where each one stands, design px; the ground under its wheels is y */
+export const SCOOTERS_AT = [
+  { x: -30, y: 750, k: 1.02 },
+  { x: -6, y: 774, k: 1.08 },
+]
+/** a scooter's tap box */
+export const scooterBox = (i: number) => {
+  const s = SCOOTERS_AT[i]
+  return { x0: Math.max(0, s.x + 10 * s.k), x1: s.x + 145 * s.k, y0: s.y - 110 * s.k, y1: s.y }
+}
+export const WINDOW = { x0: 14, y0: 54, x1: 96, y1: 140 }
 
 export function rng(seed: number) {
   let a = seed >>> 0 || 1
@@ -108,6 +121,8 @@ export interface Thing {
   lit: number // a dud's ember (0..1), a match's smoke
   id: number
   head: boolean // a half that has the head
+  taps?: number // a dud: taps so far
+  gone?: boolean // a dud that went off late
 }
 export interface Scuff {
   x0: number
@@ -128,10 +143,17 @@ export type Ev =
   | { k: 'fuse' }
   | { k: 'bang'; x: number; y: number; big: boolean; i: number; len: Len }
   | { k: 'string'; len: Len; n: number }
-  | { k: 'alarm' }
+  | { k: 'alarm'; i: number }
   | { k: 'strip'; n: number }
   | { k: 'window' }
   | { k: 'dudfall' }
+  | { k: 'next' }
+  | { k: 'hush'; i: number }
+  | { k: 'alarmEnd'; hushed: number }
+  | { k: 'dudbang'; x: number; y: number }
+  | { k: 'dudreal'; x: number; y: number }
+  | { k: 'roll'; id: number }
+  | { k: 'wintap'; on: boolean }
 
 type StrPhase = 'hang' | 'tail' | 'run' | 'quiet' | 'after'
 type MatchSt = 'box' | 'strike' | 'flare' | 'carry' | 'gone' | 'slide'
@@ -184,9 +206,70 @@ export class Sim {
   strips = 0
   windowOn = false
   windowT = 0
-  alarms = [-1, -1, -1] // seconds left on each scooter's alarm (-1 off)
-  alarmDelay = [-1, -1, -1]
+  alarms = [-1, -1] // seconds left on each scooter's alarm (-1 off)
+  alarmDelay = [-1, -1]
   woken = 0
+  hushed = 0
+  windowSeen = false
+  windowTaps = 0
+  /** the clock pointer timestamps are in (s): the sim's own in the shots, performance.now() in play */
+  clock: (() => number) | null = null
+  tnow() {
+    return this.clock ? this.clock() : this.now
+  }
+
+  // ================= taps on the courtyard =================
+  /** a tap that is not the match: a scooter, a dud, the window, the spent cord. true if it hit something */
+  tap(x: number, y: number) {
+    for (let i = 0; i < 2; i++) {
+      const b = scooterBox(i)
+      if (this.alarms[i] >= 0 && x >= b.x0 - 6 && x <= b.x1 && y >= b.y0 && y <= b.y1 + 8) {
+        this.alarms[i] = -1
+        this.hushed++
+        this.ev.push({ k: 'hush', i })
+        return true
+      }
+    }
+    for (const t of this.things) {
+      if (t.kind !== 'dud' || !t.resting || Math.hypot(x - t.x, y - t.y) > 26) continue
+      t.taps = (t.taps ?? 0) + 1
+      if (t.taps === 1) {
+        if (this.rnd() < 0.6) {
+          // it goes off late
+          t.gone = true
+          this.flashes.push({ x: t.x, y: t.y - 4, t: 0, life: 0.05, r: 30, big: false })
+          for (let i = 0; i < 9; i++) this.shred(t.x, t.y - 4, -Math.PI / 2 + this.r(-1.3, 1.3), this.r(200, 480), 0)
+          this.puffs.push({ x: t.x, y: t.y - 6, r0: 10, r1: 44, t: 0, life: 1.4, vx: 0, vy: -30, a0: 0.4 })
+          this.addShake(6)
+          this.ev.push({ k: 'dudbang', x: t.x, y: t.y })
+        } else {
+          t.lit = 0
+          this.ev.push({ k: 'dudreal', x: t.x, y: t.y })
+        }
+      } else {
+        // a real dud rolls over with a tick
+        t.resting = false
+        t.vy = -90
+        t.vx = this.r(-40, 40)
+        t.va = this.r(-9, 9)
+        this.ev.push({ k: 'roll', id: t.id })
+      }
+      return true
+    }
+    if (this.windowSeen && x >= WINDOW.x0 && x <= WINDOW.x1 && y >= WINDOW.y0 && y <= WINDOW.y1) {
+      this.windowTaps++
+      this.windowOn = !this.windowOn
+      if (this.windowOn) this.windowT = 0
+      this.ev.push({ k: 'wintap', on: this.windowOn })
+      return true
+    }
+    // the spent cord or the pole: the next string
+    if (this.phase === 'after') {
+      const [cx, cy] = this.at(SPENT / 2)
+      if ((Math.abs(x - cx) < 50 && y > 90 && y < cy + 70) || (y < 150 && x > 60 && x < 240)) return this.nextString()
+    }
+    return false
+  }
   duds = 0
   // ---- the match ----
   m = {
@@ -209,6 +292,7 @@ export class Sim {
     fx: 0, // the finger, for relative drag
     fy: 0,
     stroke: [] as { t: number; x: number }[],
+    trail: [] as { t: number; x: number; y: number }[],
     sx0: 0,
     sx1: 0,
     dir: 0,
@@ -448,14 +532,43 @@ export class Sim {
         this.ev.push({ k: 'string', len: this.len, n: this.strings })
         this.haze = 1
         this.hazeT = 0
+        // what is left: the bare cord with a few charred stubs on it
+        this.headA = SPENT
+        this.stubs = []
+        for (let i = 0; i < 5; i++) this.stubs.push({ a: 16 + i * 19 + this.r(-4, 4), ang: (i % 2 ? 1 : -1) * this.r(40, 70), len: this.r(5, 10) })
       }
     } else if (this.phase === 'after') {
-      if (this.phaseT >= 1.2 && this.pole.dip < 0) {
-        this.pole.dip = 0
+      // the strips go up while nobody is looking
+      if (this.phaseT >= 1.5) {
+        if (this.strings >= 1 && this.strips < 1) {
+          this.strips = 1
+          this.ev.push({ k: 'strip', n: 1 })
+        }
+        if (this.strings >= 3 && this.strips < 2) {
+          this.strips = 2
+          this.ev.push({ k: 'strip', n: 2 })
+        }
+      }
+      // a wisp off the spent cord
+      if (this.phaseT < 10 && this.rnd() < dt * 3) {
+        const [x, y] = this.at(SPENT)
+        this.puffs.push({ x: x + this.r(-2, 2), y, r0: 3, r1: 14, t: 0, life: 1.8, vx: this.r(-5, 5), vy: -22, a0: 0.18 })
       }
     }
   }
   totalBefore = 0
+  stubs: { a: number; ang: number; len: number }[] = []
+
+  /** the spent string is there until the player asks for the next one */
+  canNext() {
+    return this.phase === 'after' && this.phaseT >= 0.8 && this.pole.dip < 0
+  }
+  nextString() {
+    if (!this.canNext()) return false
+    this.pole.dip = 0
+    this.ev.push({ k: 'next' })
+    return true
+  }
 
   /** the n-th string of the visit: 60, 100, 200, then 100 and 200 by turns */
   lenFor(n: number): Len {
@@ -469,15 +582,6 @@ export class Sim {
     this.totalBefore = this.total
     this.build(this.lenFor(this.strings))
     this.hang(18)
-    // the strips go up while nobody is looking
-    if (this.strings >= 1 && this.strips < 1) {
-      this.strips = 1
-      this.ev.push({ k: 'strip', n: 1 })
-    }
-    if (this.strings >= 3 && this.strips < 2) {
-      this.strips = 2
-      this.ev.push({ k: 'strip', n: 2 })
-    }
   }
 
   fire(ci: number) {
@@ -548,13 +652,12 @@ export class Sim {
       this.pole.vx += this.rnd() < 0.5 ? -70 : 70
       this.pole.dy -= 10
       this.kickAt(c.a + 40, this.r(-1, 1) > 0 ? 400 : -400)
-      // the scooters: one, then the other two 300 ms apart
+      // the scooters: one, then the other 300 ms later
       if (this.alarms.every((a) => a < 0) && this.alarmDelay.every((a) => a < 0)) {
-        const first = Math.floor(this.r(0, 3))
-        const rest = [0, 1, 2].filter((i) => i !== first)
+        const first = this.rnd() < 0.5 ? 0 : 1
         this.alarmDelay[first] = 0.05
-        this.alarmDelay[rest[0]] = 0.35
-        this.alarmDelay[rest[1]] = 0.65
+        this.alarmDelay[1 - first] = 0.35
+        this.hushed = 0
       }
       return
     }
@@ -693,8 +796,8 @@ export class Sim {
         }
       }
       if (t.kind === 'dud') {
-        t.lit = Math.max(0.15, t.lit - dt * 0.08)
-        if (t.resting && this.rnd() < dt * 2.2)
+        t.lit = t.taps ? 0 : Math.max(0.15, t.lit - dt * 0.08)
+        if (t.resting && !t.taps && this.rnd() < dt * 2.2)
           this.puffs.push({ x: t.x + this.r(-3, 3), y: t.y - 3, r0: 3, r1: 12, t: 0, life: 1.6, vx: this.r(-4, 4), vy: -16, a0: 0.16 })
       }
       // spent matches and halves join the ground after a while
@@ -702,6 +805,7 @@ export class Sim {
         this.bakeThing.push(t)
         continue
       }
+      if (t.gone) continue
       this.things[k++] = t
     }
     this.things.length = k
@@ -712,21 +816,24 @@ export class Sim {
   }
 
   stepCourtyard(dt: number) {
-    for (let i = 0; i < 3; i++) {
+    const was = this.alarms.some((a) => a >= 0) || this.alarmDelay.some((a) => a >= 0)
+    for (let i = 0; i < 2; i++) {
       if (this.alarmDelay[i] >= 0) {
         this.alarmDelay[i] -= dt
         if (this.alarmDelay[i] < 0) {
           this.alarms[i] = 6
           this.woken++
-          this.ev.push({ k: 'alarm' })
+          this.ev.push({ k: 'alarm', i })
         }
       } else if (this.alarms[i] >= 0) {
         this.alarms[i] -= dt
         if (this.alarms[i] < 0) this.alarms[i] = -1
       }
     }
-    if (this.strings >= 2 && !this.windowOn && this.windowT === 0 && this.phase === 'after' && this.phaseT > 0.8) {
+    if (was && this.alarms.every((a) => a < 0) && this.alarmDelay.every((a) => a < 0)) this.ev.push({ k: 'alarmEnd', hushed: this.hushed })
+    if (this.strings >= 2 && !this.windowOn && !this.windowSeen && this.phase === 'after' && this.phaseT > 0.8) {
       this.windowOn = true
+      this.windowSeen = true
       this.ev.push({ k: 'window' })
     }
     if (this.windowOn) this.windowT += dt
@@ -781,26 +888,50 @@ export class Sim {
     return st === 'flare' || st === 'carry'
   }
 
-  down(x: number, y: number, mouse: boolean) {
+  /** a finger or the mouse goes down (design px; t: its timestamp in the clock's seconds) */
+  down(x: number, y: number, mouse: boolean, t = this.tnow()) {
     const m = this.m
     m.down = true
     m.mouse = mouse
     m.fx = x
     m.fy = y
-    if (m.st === 'box') {
-      const pad = 26
-      if (x > BOX.x0 - pad && x < BOX.x1 + pad && y > BOX.y0 - pad - 20 && y < BOX.y1 + pad) {
-        m.st = 'strike'
-        m.stroke = [{ t: this.now, x }]
-        m.sx0 = m.sx1 = m.x
-        m.dir = 0
-        m.dist = 0
-        if (this.firstTouch < 0) this.firstTouch = this.now
-      }
+    const pad = 26
+    const onBox = x > BOX.x0 - pad && x < BOX.x1 + pad && y > BOX.y0 - pad - 20 && y < BOX.y1 + pad
+    if (m.st === 'box' && onBox) {
+      m.st = 'strike'
+      m.stroke = [{ t, x }]
+      m.sx0 = m.sx1 = m.x
+      m.dir = 0
+      m.dist = 0
+      if (this.firstTouch < 0) this.firstTouch = this.now
+      return
     }
+    // a lit match on a phone follows the finger from wherever it lands, so a tap is a carry, not a tap
+    if (!this.lit() || mouse) this.tap(x, y)
+    if (m.st === 'carry') m.trail = [{ t, x: m.x, y: m.y }]
   }
 
-  move(x: number, y: number, mouse: boolean) {
+  /** the head's speed over the last 50 ms of pointer samples (px/s), 0 once the pointer has been still */
+  trailSpeed(now: number): [number, number, number] {
+    const tr = this.m.trail
+    if (tr.length < 2) return [0, 0, 0]
+    const last = tr[tr.length - 1]
+    if (now - last.t > 0.06) return [0, 0, 0]
+    let j = tr.length - 2
+    while (j > 0 && last.t - tr[j].t < 0.05) j--
+    const a = tr[j]
+    const dt = last.t - a.t
+    if (dt < 0.008) return [0, 0, 0]
+    const vx = (last.x - a.x) / dt
+    const vy = (last.y - a.y) / dt
+    return [Math.hypot(vx, vy), vx, vy]
+  }
+
+  move(x: number, y: number, mouse: boolean, t = this.tnow()) {
+    this.moveAt(x, y, mouse, t)
+  }
+
+  private moveAt(x: number, y: number, mouse: boolean, t: number) {
     const m = this.m
     m.mouse = mouse
     const dx = x - m.fx
@@ -813,7 +944,7 @@ export class Sim {
         const d = Math.sign(dx)
         if (m.dir && d !== m.dir) {
           this.endStroke()
-          m.stroke = [{ t: this.now, x: x - dx }]
+          m.stroke = [{ t, x: x - dx }]
           m.sx0 = m.sx1 = m.x
         }
         m.dir = d
@@ -822,11 +953,11 @@ export class Sim {
       m.x = Math.max(STRIP.x0 + 6, Math.min(STRIP.x1 - 4, m.x + dx))
       m.sx0 = Math.min(m.sx0, m.x)
       m.sx1 = Math.max(m.sx1, m.x)
-      m.stroke.push({ t: this.now, x })
+      m.stroke.push({ t, x })
       // lit: some window ending now covers 60 px or more at 600 px/s or faster
       for (const s of m.stroke) {
         const d = Math.abs(x - s.x)
-        const tt = this.now - s.t
+        const tt = t - s.t
         if (d >= 60 && tt <= d / 600 + 1e-6) {
           this.light()
           return
@@ -835,6 +966,8 @@ export class Sim {
       return
     }
     if (m.st === 'carry') {
+      const px = m.x
+      const py = m.y
       if (mouse) {
         m.x = x
         m.y = y
@@ -844,6 +977,11 @@ export class Sim {
       }
       m.x = Math.max(-60, Math.min(W0 + 60, m.x))
       m.y = Math.max(20, Math.min(H0 - 20, m.y))
+      // the flame pays by distance: every px travelled faster than 450 px/s (timed by the pointer, not the frame)
+      m.trail.push({ t, x: m.x, y: m.y })
+      while (m.trail.length > 2 && t - m.trail[0].t > 0.15) m.trail.shift()
+      const [sp] = this.trailSpeed(t)
+      if (sp > 450) m.s -= Math.hypot(m.x - px, m.y - py) / 120
     }
   }
 
@@ -985,6 +1123,7 @@ export class Sim {
         m.stT = 0
         m.lx = m.x
         m.ly = m.y
+        m.trail = []
       }
       return
     }
@@ -992,19 +1131,17 @@ export class Sim {
     m.hold = Math.min(1, m.hold + dt / 0.22)
     const e = m.hold * m.hold * (3 - 2 * m.hold)
     m.ang = REST.ang + (HOLD_ANG - REST.ang) * e
-    const vx = (m.x - m.lx) / dt
-    const vy = (m.y - m.ly) / dt
     m.lx = m.x
     m.ly = m.y
-    const sp = Math.hypot(vx, vy)
+    // speed from the pointer's own timestamps (a dropped frame does not look like a dash)
+    const [sp, vx, vy] = this.trailSpeed(this.tnow())
     const kk = 1 - Math.exp(-dt / 0.08)
     m.vx += (vx - m.vx) * kk
     m.vy += (vy - m.vy) * kk
     const ss = Math.hypot(m.vx, m.vy)
     const target = ss > 1 ? -Math.min((70 * Math.PI) / 180, (ss / 900) * ((70 * Math.PI) / 180)) * (m.vx / ss) : 0
     m.lean += (target - m.lean) * kk
-    if (sp > 450) m.s -= (sp * dt) / 120
-    else m.s = Math.min(1, m.s + 1.5 * dt)
+    if (sp <= 450) m.s = Math.min(1, m.s + 1.5 * dt)
     if (m.s <= 0) {
       m.s = 0
       this.ev.push({ k: 'out', why: 'fast' })

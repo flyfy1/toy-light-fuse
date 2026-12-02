@@ -18,6 +18,8 @@ const en = {
   boom_dud_real: 'A real dud.',
   boom_fast: 'Why run? You blew it out.',
   boom_burnt: 'Hot.',
+  boom_next: 'Hang another string',
+  boom_tag: 'Someone left you a string of firecrackers. Strike a match.',
 }
 
 const zhCN: typeof en = {
@@ -35,6 +37,8 @@ const zhCN: typeof en = {
   boom_dud_real: '真哑。',
   boom_fast: '跑什么。火都灭了。',
   boom_burnt: '烫。',
+  boom_next: '再挂一串',
+  boom_tag: '有人给你留了一挂鞭炮。划根火柴。',
 }
 
 const es: typeof en = {
@@ -52,6 +56,8 @@ const es: typeof en = {
   boom_dud_real: 'Fallido de verdad.',
   boom_fast: '¿Por qué corres? La has apagado.',
   boom_burnt: 'Quema.',
+  boom_next: 'Colgar otra ristra',
+  boom_tag: 'Alguien te ha dejado una ristra de petardos. Raspa una cerilla.',
 }
 
 const fr: typeof en = {
@@ -69,6 +75,8 @@ const fr: typeof en = {
   boom_dud_real: 'Un vrai raté.',
   boom_fast: 'Pourquoi courir ? Tu l’as soufflée.',
   boom_burnt: 'Ça brûle.',
+  boom_next: 'Accrocher une autre guirlande',
+  boom_tag: 'Quelqu’un vous a laissé une guirlande de pétards. Frottez une allumette.',
 }
 
 const ja: typeof en = {
@@ -86,6 +94,8 @@ const ja: typeof en = {
   boom_dud_real: '本当に不発。',
   boom_fast: 'なぜ走る。火が消えた。',
   boom_burnt: 'あつっ。',
+  boom_next: 'もうひと連つるす',
+  boom_tag: '誰かが爆竹をひと連置いていった。マッチを擦って。',
 }
 
 export default { en, 'zh-CN': zhCN, es, fr, ja }

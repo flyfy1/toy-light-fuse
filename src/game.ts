@@ -1,13 +1,26 @@
-// Light the Fuse: the loop, the pointer, and the scripted ?shot= states (dev only). The sim is stepped at a
-// fixed 1/60 s both in play and in the shots, so a shot is the same physics a player sees.
+// Light the Fuse: the loop, the pointer, sound, haptics, the lines, GA, the share peak, the portal objects,
+// and the scripted ?shot= states (dev only). The sim is stepped at a fixed 1/60 s both in play and in the
+// shots, so a shot is the same physics a player sees.
 import { Renderer } from './draw'
 import { H0, N_ALL, Sim, W0, type Ev } from './sim'
 import { locale, t } from './i18n'
+import * as snd from './sound'
+import { act, track } from './analytics'
+import { offer } from './share'
 
 export interface GameHooks {
   onFirst(): void
   onCount(n: number): void
-  onEv?(e: Ev): void
+  /** a line (toast) by key */
+  onLine(key: string): void
+  /** the spent string can be swapped for a new one (the 「再挂一串」 button) */
+  onCanNext(on: boolean): void
+  onPeak(n: number, data: Record<string, number>, snap: HTMLCanvasElement | null): void
+  onData(fn: () => Record<string, number>, snap: () => HTMLCanvasElement | null): void
+}
+export interface GameApi {
+  next(): void
+  dispose(): void
 }
 
 const DEV = import.meta.env.DEV
@@ -15,10 +28,24 @@ const Q = new URLSearchParams(location.search)
 const SEED = Number(Q.get('seed')) || 7
 const DT = 1 / 60
 const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+const KEY = 'boom.n'
 
-export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
+function saved(): number {
+  try {
+    return Math.max(0, Math.floor(Number(localStorage.getItem(KEY)) || 0))
+  } catch {
+    return 0
+  }
+}
+
+export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
+  const shot = DEV ? Q.get('shot') : null
   const sim = new Sim(SEED)
   sim.reduced = REDUCED
+  if (!shot) {
+    sim.clock = () => performance.now() / 1000
+    sim.total = sim.totalBefore = saved()
+  }
   if (DEV && Q.get('kick')) sim.kick = Number(Q.get('kick'))
   const zh = locale === 'zh-CN'
   const r = new Renderer(cv, {
@@ -32,34 +59,154 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
   const dprCap = DEV && Q.get('dpr') ? Number(Q.get('dpr')) : 2
   const resize = () => r.resize(innerWidth, innerHeight, Math.min(devicePixelRatio || 1, dprCap))
   resize()
+
+  // ---------- what the events do ----------
+  const said = new Set<string>()
+  const once = (key: string) => {
+    if (said.has(key)) return
+    said.add(key)
+    hooks.onLine(key)
+  }
+  const css = (x: number, y: number) => [x * r.s + r.ox, y * r.s + r.oy] as const
+  const snapshot = () => {
+    const c = document.createElement('canvas')
+    c.width = cv.width
+    c.height = cv.height
+    c.getContext('2d')!.drawImage(cv, 0, 0)
+    return c
+  }
+  let duds = 0
+  let peakDue = false
+  const alarmStop: ((() => void) | null)[] = [null, null]
+  const data = () => ({ n: sim.total, e: sim.woken, d: duds })
+  hooks.onData(data, () => snapshot())
+  const onEv = (e: Ev) => {
+    switch (e.k) {
+      case 'strike':
+        snd.strike()
+        act('strike')
+        break
+      case 'scratch':
+        snd.scratch()
+        break
+      case 'snap':
+        snd.snap()
+        break
+      case 'out':
+        if (e.why !== 'snap') snd.out()
+        track('match_out', { why: e.why })
+        if (e.why === 'fast') once('boom_fast')
+        if (e.why === 'burnt') once('boom_burnt')
+        break
+      case 'fuse':
+        act('fuse')
+        break
+      case 'bang':
+        snd.bang(e.big)
+        if (e.big) peakDue = true
+        break
+      case 'string': {
+        act('string')
+        try {
+          localStorage.setItem(KEY, String(sim.total))
+        } catch {
+          /* private mode */
+        }
+        const s = sim.firstTouch >= 0 ? Math.round(sim.now - sim.firstTouch) : 0
+        track('string_done', { len: e.len, n: e.n, s })
+        break
+      }
+      case 'alarm':
+        alarmStop[e.i]?.()
+        alarmStop[e.i] = snd.alarm(6)
+        once('boom_alarm')
+        break
+      case 'hush':
+        alarmStop[e.i]?.()
+        alarmStop[e.i] = null
+        snd.chirp()
+        act('hush')
+        break
+      case 'alarmEnd':
+        track('alarm', { hushed: e.hushed })
+        break
+      case 'dudfall':
+        duds++
+        break
+      case 'dudbang':
+        snd.bang()
+        snd.dud()
+        act('dud')
+        track('dud', { bang: 1 })
+        hooks.onLine('boom_dud_bang')
+        break
+      case 'dudreal': {
+        snd.dud()
+        act('dud')
+        track('dud', { bang: 0 })
+        hooks.onLine('boom_dud_real')
+        const [x, y] = [e.x, e.y]
+        offer('boom', 'dud', () => css(x, y - 10))
+        break
+      }
+      case 'roll': {
+        snd.tick()
+        const th = sim.things.find((x) => x.id === e.id)
+        if (th) {
+          const p = th
+          offer('boom', 'dud', () => (sim.things.includes(p) ? css(p.x, p.y - 10) : null))
+        }
+        break
+      }
+      case 'wintap':
+        snd.tick()
+        offer('boom', 'window', () => css(55, 140))
+        break
+      case 'next':
+        snd.creak()
+        break
+    }
+  }
   let shown = -1
+  let canNext = false
   const drain = () => {
-    for (const e of sim.ev) hooks.onEv?.(e)
+    for (const e of sim.ev) onEv(e)
     sim.ev.length = 0
     if (sim.total !== shown) {
       shown = sim.total
       hooks.onCount(shown)
     }
+    const cn = sim.canNext()
+    if (cn !== canNext) {
+      canNext = cn
+      hooks.onCanNext(cn)
+    }
+    snd.hiss(sim.phase === 'tail' || sim.phase === 'run' || sim.phase === 'quiet')
   }
 
   // ---------- pointer ----------
   let first = false
   let pid = -1
   const toDesign = (e: PointerEvent): [number, number] => [(e.clientX - r.ox) / r.s, (e.clientY - r.oy) / r.s]
+  const stamp = (e: PointerEvent) => (e.timeStamp > 0 ? e.timeStamp : performance.now()) / 1000
   const onDown = (e: PointerEvent) => {
     if (pid !== -1 && e.pointerType !== 'mouse') return
     pid = e.pointerId
+    snd.unlock()
     if (!first) {
       first = true
       hooks.onFirst()
     }
     const [x, y] = toDesign(e)
-    sim.down(x, y, e.pointerType === 'mouse')
+    sim.down(x, y, e.pointerType === 'mouse', stamp(e))
   }
   const onMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' && e.pointerId !== pid) return
-    const [x, y] = toDesign(e)
-    sim.move(x, y, e.pointerType === 'mouse')
+    const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
+    for (const c of evs.length ? evs : [e]) {
+      const [x, y] = toDesign(c)
+      sim.move(x, y, e.pointerType === 'mouse', stamp(c))
+    }
   }
   const onUp = (e: PointerEvent) => {
     if (e.pointerId !== pid) return
@@ -82,14 +229,19 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
     }
     drain()
     r.frame(sim, REDUCED)
+    // the share peak: the frame of the big bang
+    if (peakDue) {
+      peakDue = false
+      hooks.onPeak(sim.strings, data(), snapshot())
+    }
     cv.style.cursor = sim.m.mouse && sim.lit() ? 'none' : ''
   }
 
   // ---------- ?shot= states (dev harness): scripted, stepped, frozen ----------
-  const shot = DEV ? Q.get('shot') : null
   if (shot) {
     frozen = true
     runShot(shot)
+    sim.ev.length = 0
     drain()
     r.frame(sim, REDUCED)
   } else {
@@ -102,10 +254,16 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
   addEventListener('pointermove', onMove)
   addEventListener('pointerup', onUp)
   addEventListener('pointercancel', onUp)
-  addEventListener('resize', () => {
+  const onResize = () => {
     resize()
     if (frozen) r.frame(sim, REDUCED)
-  })
+  }
+  addEventListener('resize', onResize)
+  // the alarms stop when the page goes away
+  const onHide = () => {
+    if (document.visibilityState === 'hidden') alarmStop.forEach((s) => s?.())
+  }
+  document.addEventListener('visibilitychange', onHide)
 
   function runShot(name: string) {
     const run = (sec: number, each?: () => boolean | void) => {
@@ -177,7 +335,12 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
         return hit
       })
     }
-    const untilSwap = () => run(4, () => sim.phase === 'hang')
+    // the player asks for the next string once the spent one has hung a moment
+    const untilSwap = () => {
+      run(1.6)
+      sim.nextString()
+      run(4, () => sim.phase === 'hang')
+    }
     switch (name) {
       case 'idle':
         run(2.5)
@@ -209,6 +372,39 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
         untilEv((e) => e.k === 'bang' && e.big)
         run((Number(Q.get('f')) || 1) / 60)
         break
+      case 'perf': {
+        // the sim's cost per step through the 200 string (the third), and the draw at its peak
+        for (let n = 0; n < 2; n++) {
+          for (let k = 0; k < 4 && sim.phase === 'hang'; k++) lightFuse()
+          untilEv((e) => e.k === 'bang' && e.big)
+          untilSwap()
+          run(5)
+        }
+        for (let k = 0; k < 4 && sim.phase === 'hang'; k++) lightFuse()
+        const steps: number[] = []
+        const draws: number[] = []
+        r.prof = {}
+        for (let i = 0; i < 60 * 20 && sim.phase !== 'after'; i++) {
+          const t0 = performance.now()
+          sim.step(DT)
+          steps.push(performance.now() - t0)
+          if (sim.phase === 'run' && sim.next > sim.order.length * 0.7) {
+            const t1 = performance.now()
+            r.frame(sim, REDUCED)
+            draws.push(performance.now() - t1)
+          }
+        }
+        const run1 = steps.slice(-90)
+        const stat = (a: number[]) => ({ n: a.length, mean: a.reduce((s, x) => s + x, 0) / Math.max(1, a.length), p95: [...a].sort((p, q) => p - q)[Math.floor(a.length * 0.95)] ?? 0, max: Math.max(0, ...a) })
+        ;(window as unknown as { __boomPerf: unknown }).__boomPerf = { len: sim.len, simLastSecond: stat(run1), simAll: stat(steps), draw: stat(draws), shreds: sim.shreds.length, prof: r.prof }
+        r.prof = null
+        break
+      }
+      case 'og':
+        // the link preview: mid-string, the wall lit at a bang
+        lightFuse()
+        untilEv((e) => e.k === 'bang' && e.i === 24)
+        break
       case 'fuse':
         lightFuse()
         run(Number(Q.get('t')) || 0.5)
@@ -219,9 +415,10 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
           if (n) run(5)
           for (let k = 0; k < 4 && sim.phase === 'hang'; k++) lightFuse()
           untilEv((e) => e.k === 'bang' && e.big)
-          untilSwap()
+          // the third one stays spent: nobody has asked for the next
+          if (n < 2) untilSwap()
         }
-        run(Number(Q.get('t')) || 1.3)
+        run(Number(Q.get('t')) || 1.9)
         // on a lamp-on beat of the blink
         run(1, () => r.blink(sim))
         break
@@ -229,12 +426,20 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
     }
   }
 
-  return () => {
-    cancelAnimationFrame(raf)
-    cv.removeEventListener('pointerdown', onDown)
-    removeEventListener('pointermove', onMove)
-    removeEventListener('pointerup', onUp)
-    removeEventListener('pointercancel', onUp)
+  return {
+    next() {
+      sim.nextString()
+    },
+    dispose() {
+      cancelAnimationFrame(raf)
+      alarmStop.forEach((s) => s?.())
+      cv.removeEventListener('pointerdown', onDown)
+      removeEventListener('pointermove', onMove)
+      removeEventListener('pointerup', onUp)
+      removeEventListener('pointercancel', onUp)
+      removeEventListener('resize', onResize)
+      document.removeEventListener('visibilitychange', onHide)
+    },
   }
 }
 

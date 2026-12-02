@@ -70,6 +70,16 @@ class AudioEngine {
     if (this.ctx.state !== 'running') void this.ctx.resume()
   }
 
+  /** the master input, for a toy that builds its own graph (boom's slap-back bus) */
+  get out(): GainNode | null {
+    return this.master
+  }
+
+  /** the shared noise buffer */
+  get noise2(): AudioBuffer | null {
+    return this.noiseBuf
+  }
+
   private get ok(): boolean {
     return !!this.ctx && !!this.master
   }

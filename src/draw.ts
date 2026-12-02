@@ -3,7 +3,7 @@
 // sparks, flashes, lamps, the lit window). Design space 390 x 844, scaled by min(w/390, h/844) and centred;
 // the wall and the ground run on past the edges.
 import { paintCourtyard, paintSprites, paintStrip, PINK, RED, SCOOTERS, SHAPES, type NoticeText, type Sprite, type Sprites } from './paint'
-import { BURN_T, FLAME_VIS, H0, MATCH_LEN, POLE_BASE, POLE_TIP, STR_LEN, STRIP, TAIL_LEN, W0, type Shred, type Sim, type Thing } from './sim'
+import { BURN_T, FLAME_VIS, H0, MATCH_LEN, POLE_BASE, SPENT, POLE_TIP, STR_LEN, STRIP, TAIL_LEN, W0, type Shred, type Sim, type Thing } from './sim'
 
 const GX0 = -520
 const GX1 = 910
@@ -67,6 +67,8 @@ export class Renderer {
     this.s = Math.min(W / W0, H / H0)
     this.ox = (W - W0 * this.s) / 2
     this.oy = (H - H0 * this.s) / 2
+    // sprites at the screen's own scale
+    this.sp = paintSprites(Math.min(4, Math.max(1.5, dpr * this.s)))
     // the courtyard, with a margin
     const M = this.M
     this.bg = document.createElement('canvas')
@@ -214,17 +216,32 @@ export class Renderer {
     }
   }
 
+  /** a sprite at (x, y) turned by ang; the scene transform has no rotation, so one setTransform does it */
   spr(g: CanvasRenderingContext2D, s: Sprite, x: number, y: number, ang: number, ax = 0.5, ay = 0) {
-    g.save()
-    g.translate(x, y)
-    g.rotate(ang)
-    g.drawImage(s.cv, -s.w * ax, -s.h * ay, s.w, s.h)
-    g.restore()
+    const m = this.base
+    const c = Math.cos(ang) / s.k
+    const n = Math.sin(ang) / s.k
+    g.setTransform(m.a * c, m.a * n, -m.a * n, m.a * c, m.a * x + m.e, m.d * y + m.f)
+    g.drawImage(s.cv, -s.cv.width * ax, -s.cv.height * ay)
+    g.setTransform(m)
   }
+  base = new DOMMatrix()
 
   // ---------- the frame ----------
+  /** dev: time spent per section (ms, summed) when set */
+  prof: Record<string, number> | null = null
+  private t0 = 0
+  private mark(name: string) {
+    if (!this.prof) return
+    const t = performance.now()
+    if (name) this.prof[name] = (this.prof[name] ?? 0) + t - this.t0
+    this.t0 = t
+  }
+
   frame(sim: Sim, reduced: boolean) {
+    this.mark('')
     this.bake(sim)
+    this.mark('bake')
     const g = this.g
     const d = this.dpr
     const k = d * this.s
@@ -234,25 +251,36 @@ export class Renderer {
     g.globalAlpha = 1
     g.drawImage(this.bg, (-this.M + shx * this.s) * d, (-this.M + shy * this.s) * d)
     g.setTransform(k, 0, 0, k, (this.ox + shx * this.s) * d, (this.oy + shy * this.s) * d)
+    this.base = g.getTransform()
     // persistent layers
     g.drawImage(this.decal, DX0, DY0, DX1 - DX0, DY1 - DY0)
+    this.mark('decal')
     g.drawImage(this.ground, GX0, GY0, GX1 - GX0, GY1 - GY0)
+    this.mark('bg')
     this.scuffs(g, sim)
+    this.mark('scuffs')
     this.things(g, sim)
+    this.mark('things')
     this.string(g, sim)
+    this.mark('string')
     this.match(g, sim)
+    this.mark('match')
     this.shreds(g, sim)
+    this.mark('shreds')
     // light
     this.light(sim, shx, shy)
+    this.mark('lightmap')
     g.setTransform(1, 0, 0, 1, 0, 0)
     g.globalCompositeOperation = 'multiply'
     g.imageSmoothingEnabled = true
     g.drawImage(this.lm, 0, 0, this.lm.width * 4 * d, this.lm.height * 4 * d)
     g.globalCompositeOperation = 'source-over'
+    this.mark('multiply')
     const toScene = () => g.setTransform(k, 0, 0, k, (this.ox + shx * this.s) * d, (this.oy + shy * this.s) * d)
     toScene()
     // smoke hangs in the night air: drawn over the lit frame, a cool grey
     this.smoke(g, sim)
+    this.mark('smoke')
     if (sim.bigFlash > 0) {
       // the big one: the whole yard goes white for a moment and the paper hangs in it, backlit
       g.setTransform(1, 0, 0, 1, 0, 0)
@@ -262,6 +290,7 @@ export class Renderer {
       this.shreds(g, sim, true)
     }
     this.emissive(g, sim)
+    this.mark('emissive')
   }
 
   scuffs(g: CanvasRenderingContext2D, sim: Sim) {
@@ -352,6 +381,7 @@ export class Renderer {
     const C = sim.crackers
     // the back layer
     for (const c of C) if (!c.gone && c.layer === 0) this.cracker(g, sim, c.a, c.ang, this.sp.back)
+    if (done) this.spent(g, sim)
     // the fuse core down to the burning point, then the tail
     if (head > 0) {
       g.strokeStyle = '#4E1410'
@@ -418,6 +448,58 @@ export class Renderer {
       const [x, y, ux, uy] = sim.at(big.a)
       this.spr(g, this.sp.big, x, y, Math.atan2(uy, ux) - Math.PI / 2, 0.5, 0)
     }
+  }
+
+  /** what a string leaves: the bare cord, charred, a few torn stubs, a frayed end */
+  spent(g: CanvasRenderingContext2D, sim: Sim) {
+    g.lineCap = 'round'
+    g.strokeStyle = '#2A1A16'
+    g.lineWidth = 2.4
+    g.beginPath()
+    for (let a = 0; a <= SPENT; a += 5) {
+      const [x, y] = sim.at(a)
+      a === 0 ? g.moveTo(x, y) : g.lineTo(x, y)
+    }
+    g.stroke()
+    // the red paper still on the top of the cord
+    g.strokeStyle = '#7A1A14'
+    g.lineWidth = 2.8
+    g.beginPath()
+    for (let a = 0; a <= 14; a += 4) {
+      const [x, y] = sim.at(a)
+      a === 0 ? g.moveTo(x, y) : g.lineTo(x, y)
+    }
+    g.stroke()
+    for (const s of sim.stubs) {
+      const [x, y, ux, uy] = sim.at(s.a)
+      const th = (s.ang * Math.PI) / 180
+      const ax = ux * Math.cos(th) - uy * Math.sin(th)
+      const ay = ux * Math.sin(th) + uy * Math.cos(th)
+      // a scrap of tube, burst open and blackened at the end
+      g.strokeStyle = '#6A1612'
+      g.lineWidth = 4.5
+      g.lineCap = 'butt'
+      g.beginPath()
+      g.moveTo(x, y)
+      g.lineTo(x + ax * s.len, y + ay * s.len)
+      g.stroke()
+      g.strokeStyle = '#1A1210'
+      g.lineWidth = 5
+      g.beginPath()
+      g.moveTo(x + ax * (s.len - 1.5), y + ay * (s.len - 1.5))
+      g.lineTo(x + ax * (s.len + 1), y + ay * (s.len + 1))
+      g.stroke()
+    }
+    // the frayed end
+    const [ex, ey, ux, uy] = sim.at(SPENT)
+    g.strokeStyle = '#3A2A24'
+    g.lineWidth = 0.9
+    g.beginPath()
+    for (const k of [-0.6, 0, 0.7]) {
+      g.moveTo(ex, ey)
+      g.lineTo(ex + (ux - uy * k) * 6, ey + (uy + ux * k) * 6)
+    }
+    g.stroke()
   }
 
   cracker(g: CanvasRenderingContext2D, sim: Sim, a: number, ang: number, s: Sprite, facing = false) {
@@ -532,7 +614,7 @@ export class Renderer {
       g.fillStyle = gr
       g.fillRect(e.x0, e.y0, e.x1 - e.x0, 520 - e.y0)
       // and it is uneven: a few big slow banks drifting right
-      g.globalAlpha = 0.5 * sim.haze
+      g.globalAlpha = 0.32 * sim.haze
       for (let i = 0; i < 7; i++) {
         const r = 110 + (i % 3) * 40
         const x = ((i * 97 + sim.hazeT * 6) % 560) - 80
@@ -596,7 +678,7 @@ export class Renderer {
     }
     // scooter lamps
     sim.alarms.forEach((t, i) => {
-      if (t >= 0 && this.blink(sim)) glow(SCOOTERS[i].lamp[0], SCOOTERS[i].lamp[1], 46, 'rgba(255,170,40,A)', 0.55)
+      if (t >= 0 && this.blink(sim)) glow(SCOOTERS[i].lamp[0], SCOOTERS[i].lamp[1], 80, 'rgba(255,170,40,A)', 0.7)
     })
     // a dud's ember
     for (const t of sim.things) if (t.kind === 'dud' && t.lit > 0) glow(t.x, t.y, 14, 'rgba(255,120,60,A)', 0.4 * t.lit)
@@ -655,19 +737,19 @@ export class Renderer {
       const on = sim.alarms[i] >= 0 && this.blink(sim)
       const [lx, ly] = s.lamp
       if (on) {
-        const gr = g.createRadialGradient(lx, ly, 0, lx, ly, 18)
+        const gr = g.createRadialGradient(lx, ly, 0, lx, ly, 30)
         gr.addColorStop(0, 'rgba(255,230,150,1)')
         gr.addColorStop(0.25, 'rgba(255,160,30,0.8)')
         gr.addColorStop(1, 'rgba(255,120,0,0)')
         g.fillStyle = gr
-        g.fillRect(lx - 18, ly - 18, 36, 36)
-        g.fillStyle = 'rgba(255,200,90,1)'
-        g.fillRect(lx - 2.5 * s.k, ly - 4.5 * s.k, 5 * s.k, 9 * s.k)
+        g.fillRect(lx - 30, ly - 30, 60, 60)
+        g.fillStyle = 'rgba(255,210,100,1)'
+        g.fillRect(lx - 4 * s.k, ly - 5.5 * s.k, 8 * s.k, 11 * s.k)
       } else {
         g.fillStyle = 'rgba(120,40,20,0.5)'
-        g.fillRect(lx - 2.5 * s.k, ly - 4.5 * s.k, 5 * s.k, 9 * s.k)
+        g.fillRect(lx - 4 * s.k, ly - 5.5 * s.k, 8 * s.k, 11 * s.k)
         g.fillStyle = 'rgba(255,200,160,0.3)'
-        g.fillRect(lx - 1.5 * s.k, ly - 3.5 * s.k, 1.2 * s.k, 3 * s.k)
+        g.fillRect(lx - 2.5 * s.k, ly - 4 * s.k, 1.5 * s.k, 4 * s.k)
       }
     })
     // dud embers

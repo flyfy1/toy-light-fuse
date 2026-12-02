@@ -42,7 +42,7 @@ const zhCN: typeof en = {
 }
 
 const es: typeof en = {
-  name_boom: 'Enciende la mecha',
+  name_boom: 'Enciende la Mecha',
   desc_boom:
     'Una ristra de petardos rojos cuelga en un patio donde están prohibidos. Raspa la cerilla rápido, lleva la llama despacio, toca la mecha y la ristra entera estalla sola mientras el suelo se cubre de papel rojo. Un pequeño juguete de física, sin registro.',
   hint_boom: 'Raspa rápido · lleva la llama despacio',
@@ -61,7 +61,7 @@ const es: typeof en = {
 }
 
 const fr: typeof en = {
-  name_boom: 'Allume la mèche',
+  name_boom: 'Allume la Mèche',
   desc_boom:
     'Une guirlande de pétards rouges pend dans une cour où ils sont interdits. Frotte l’allumette vite, porte la flamme lentement, touche la mèche, et toute la guirlande éclate toute seule pendant que le sol se couvre de papier rouge. Un petit jouet physique, sans inscription.',
   hint_boom: 'Frotte vite · porte la flamme doucement',

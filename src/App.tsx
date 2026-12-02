@@ -62,7 +62,7 @@ export default function App() {
       {OG && (
         <div className="pointer-events-none fixed inset-y-0 right-0 flex w-[42%] flex-col justify-center gap-3 bg-gradient-to-l from-[#141926] via-[#141926]/85 to-transparent pl-16 pr-10 text-white">
           <div className="text-[64px] font-black leading-none">{t('name_boom')}</div>
-          <div className="text-[26px] font-semibold text-[#F2C46A]">放一挂 · Light the Fuse</div>
+          <div className="text-[26px] font-semibold text-[#F2C46A]">Light the Fuse · 禁放小区，放一挂</div>
           <div className="max-w-[20ch] text-[22px] leading-snug text-white/75">{t('hint_boom')}</div>
           <div className="mt-2 font-mono text-[18px] text-[#E0533F]">boom.integ.life</div>
         </div>

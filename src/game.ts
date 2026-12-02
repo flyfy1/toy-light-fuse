@@ -96,7 +96,7 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks) {
     sim.step(DT)
     raf = requestAnimationFrame(frame)
   }
-  ;(window as unknown as { __boom: unknown }).__boom = { sim, ready: true }
+  if (DEV) (window as unknown as { __boom: unknown }).__boom = { sim, ready: true }
 
   cv.addEventListener('pointerdown', onDown)
   addEventListener('pointermove', onMove)

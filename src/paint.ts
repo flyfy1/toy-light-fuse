@@ -250,21 +250,17 @@ function seal(g: CanvasRenderingContext2D, x: number, y: number, r: number, word
     g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr - r * 0.05)
   }
   g.fill()
-  // the arc text
-  const arc = zh ? '物业服务中心专用章' : 'THE MANAGEMENT * OFFICE'
-  const n = arc.length
-  g.font = `700 ${zh ? r * 0.3 : r * 0.21}px ${zh ? SONG : 'serif'}`
+  // no name in it (README 7): an inner ring of dots where a real seal has its arc text
+  g.beginPath()
+  for (let i = 0; i < 28; i++) {
+    const a = -Math.PI * 0.12 - (i / 28) * Math.PI * 1.36
+    g.moveTo(Math.cos(a) * r * 0.74 + 0.8, Math.sin(a) * r * 0.74)
+    g.arc(Math.cos(a) * r * 0.74, Math.sin(a) * r * 0.74, 0.8, 0, Math.PI * 2)
+  }
+  g.fill()
   g.textAlign = 'center'
   g.textBaseline = 'middle'
-  const span = zh ? Math.PI * 1.35 : Math.PI * 1.5
-  for (let i = 0; i < n; i++) {
-    const a = -Math.PI / 2 - span / 2 + (span * (i + 0.5)) / n
-    g.save()
-    g.rotate(a + Math.PI / 2)
-    g.fillText(arc[i], 0, -r * 0.72)
-    g.restore()
-  }
-  g.font = `700 ${r * 0.26}px ${zh ? SONG : 'serif'}`
+  g.font = `700 ${r * 0.3}px ${zh ? SONG : 'serif'}`
   g.fillText(word, 0, r * 0.46)
   // a stamp is never even
   g.globalCompositeOperation = 'destination-out'

@@ -732,7 +732,8 @@ export class Sim {
     if (this.windowOn) this.windowT += dt
     if (this.haze > 0) {
       this.hazeT += dt
-      this.haze = Math.max(0, 1 - this.hazeT / 6)
+      // it hangs a while, then clears: gone 6 s after the string
+      this.haze = this.hazeT < 2 ? 1 : Math.max(0, 1 - (this.hazeT - 2) / 4)
     }
     // the pole: a spring for the tip, and the dip that brings the next string
     const P = this.pole

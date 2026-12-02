@@ -531,6 +531,15 @@ export class Renderer {
       gr.addColorStop(1, 'rgba(150,156,172,0)')
       g.fillStyle = gr
       g.fillRect(e.x0, e.y0, e.x1 - e.x0, 520 - e.y0)
+      // and it is uneven: a few big slow banks drifting right
+      g.globalAlpha = 0.5 * sim.haze
+      for (let i = 0; i < 7; i++) {
+        const r = 110 + (i % 3) * 40
+        const x = ((i * 97 + sim.hazeT * 6) % 560) - 80
+        const y = 90 + ((i * 53) % 300)
+        g.drawImage(S.cv, x - r, y - r * 0.6, r * 2, r * 1.2)
+      }
+      g.globalAlpha = 1
     }
   }
 

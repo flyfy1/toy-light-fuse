@@ -123,11 +123,14 @@ export class Renderer {
   /** 1 = everything; below 0.85 the bangs no longer relight the smoke, below 1 faint puffs go, below 0.7 shreds thin */
   lod = 1
   private ema = 1000 / 60
+  /** the quickest frame seen: a screen capped at 30 fps is steady, not struggling */
+  private best = 1000
   /** the time between two frames in play (ms) */
   govern(ms: number) {
+    if (ms >= 4) this.best = Math.min(this.best, ms)
     this.ema += (Math.min(100, ms) - this.ema) * 0.1
-    if (this.ema > 20) this.lod = Math.max(0.4, this.lod - 0.02)
-    else if (this.ema < 17.5) this.lod = Math.min(1, this.lod + 0.004)
+    if (this.ema > Math.max(20, this.best * 1.25)) this.lod = Math.max(0.4, this.lod - 0.02)
+    else if (this.ema < Math.max(17.5, this.best * 1.1)) this.lod = Math.min(1, this.lod + 0.004)
   }
   private grads = new Map<string, CanvasGradient>()
   /** a radial gradient of radius 1 at the origin, built once per key: place it with the transform */

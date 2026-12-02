@@ -56,6 +56,8 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
     strip2: t('boom_strip2'),
     ad: zh ? '专业开锁 疏通管道' : locale === 'ja' ? '鍵開け・水道修理' : 'LOCKSMITH · DRAINS',
   })
+  // dev: the governor's level, forced (in play it is set from the frame times)
+  if (DEV && Q.get('lod')) r.lod = Number(Q.get('lod'))
   const dprCap = DEV && Q.get('dpr') ? Number(Q.get('dpr')) : 2
   const resize = () => r.resize(innerWidth, innerHeight, Math.min(devicePixelRatio || 1, dprCap))
   resize()
@@ -390,8 +392,6 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
         let puffs = 0
         r.prof = {}
         r.profFlush = Q.get('flush') === '1'
-        // the governor's floor, forced (it only runs in play)
-        if (Q.get('lod')) r.lod = Number(Q.get('lod'))
         for (let i = 0; i < 60 * 20 && sim.phase !== 'after'; i++) {
           const t0 = performance.now()
           sim.step(DT)

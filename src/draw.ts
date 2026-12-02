@@ -15,6 +15,11 @@ const DY0 = 230
 const DX1 = 170
 const DY1 = 470
 const DK = 3
+// ready-sized smoke blobs: the smallest (device px) and the log step between sizes
+const BLOB0 = 4
+const BLOB_LN = Math.log(1.06)
+// the light map's unfiltered blow-up into the frame (device px per px of its filtered intermediate)
+const LU_UP = 4
 
 export class Renderer {
   cv: HTMLCanvasElement
@@ -69,6 +74,18 @@ export class Renderer {
     this.oy = (H - H0 * this.s) / 2
     // sprites at the screen's own scale
     this.sp = paintSprites(Math.min(4, Math.max(1.5, dpr * this.s)))
+    // the smoke blobs ready-sized, 6% apart, up to the biggest puff (r 46) at this scale
+    const top = 2 * 48 * dpr * this.s
+    this.blobs = [this.sp.smoke.cv, this.sp.warm.cv].map((src) => {
+      const set: HTMLCanvasElement[] = []
+      for (let D = BLOB0; D < top * Math.exp(BLOB_LN); D *= Math.exp(BLOB_LN)) {
+        const c = document.createElement('canvas')
+        c.width = c.height = Math.round(D)
+        c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height)
+        set.push(c)
+      }
+      return set
+    })
     // the courtyard, with a margin
     const M = this.M
     this.bg = document.createElement('canvas')
@@ -82,9 +99,60 @@ export class Renderer {
     const y0 = (-M - this.oy) / this.s
     const y1 = (H + M - this.oy) / this.s
     paintCourtyard(b, x0, x1, y0, y1, this.txt)
+    // the persistent layers go into the courtyard too, so a frame starts with one 1:1 copy; from here on
+    // bake() paints every new piece into both (the layers are kept to repaint the courtyard on a resize)
+    b.drawImage(this.decal, DX0, DY0, DX1 - DX0, DY1 - DY0)
+    b.drawImage(this.ground, GX0, GY0, GX1 - GX0, GY1 - GY0)
+    this.bb = b
     this.lm.width = Math.ceil(W / 4)
     this.lm.height = Math.ceil(H / 4)
+    // on a dense screen the light map is blown up filtered to half the device's pixels first, and that is
+    // multiplied in at 2x unfiltered: a filtered 8x blow-up straight into the frame is its dearest step
+    this.luK = dpr >= 1.5 ? dpr / LU_UP : 0
+    if (this.luK) {
+      this.lu.width = Math.ceil(W * this.luK)
+      this.lu.height = Math.ceil(H * this.luK)
+    }
   }
+  bb!: CanvasRenderingContext2D
+  blobs: HTMLCanvasElement[][] = [[], []]
+  vg: CanvasGradient | null = null
+  bulb: CanvasGradient | null = null
+
+  // ---------- the governor: a phone that cannot keep up sheds the extras, dearest first ----------
+  /** 1 = everything; below 0.85 the bangs no longer relight the smoke, below 1 faint puffs go, below 0.7 shreds thin */
+  lod = 1
+  private ema = 1000 / 60
+  /** the time between two frames in play (ms) */
+  govern(ms: number) {
+    this.ema += (Math.min(100, ms) - this.ema) * 0.1
+    if (this.ema > 20) this.lod = Math.max(0.4, this.lod - 0.02)
+    else if (this.ema < 17.5) this.lod = Math.min(1, this.lod + 0.004)
+  }
+  private grads = new Map<string, CanvasGradient>()
+  /** a radial gradient of radius 1 at the origin, built once per key: place it with the transform */
+  unit(g: CanvasRenderingContext2D, key: string, stops: [number, string][]) {
+    let gr = this.grads.get(key)
+    if (!gr) {
+      gr = g.createRadialGradient(0, 0, 0, 0, 0, 1)
+      for (const [o, c] of stops) gr.addColorStop(o, c)
+      this.grads.set(key, gr)
+    }
+    return gr
+  }
+  /** fill a unit gradient as a disc of radius r at (x, y) in scene coords (no rotation in the scene transform) */
+  disc(g: CanvasRenderingContext2D, gr: CanvasGradient, x: number, y: number, r: number, a = 1) {
+    const m = this.base
+    g.fillStyle = gr
+    if (a !== 1) g.globalAlpha = a
+    g.setTransform(m.a * r, 0, 0, m.d * r, m.a * x + m.e, m.d * y + m.f)
+    g.fillRect(-1, -1, 2, 2)
+    g.setTransform(m)
+    if (a !== 1) g.globalAlpha = 1
+  }
+  lu = document.createElement('canvas')
+  lug = this.lu.getContext('2d')!
+  luK = 0
 
   /** design px to the view's visible edges */
   edges() {
@@ -93,20 +161,42 @@ export class Renderer {
 
   // ---------- persistent layers ----------
   bake(sim: Sim) {
-    for (const p of sim.bakeGround) this.groundShred(p)
+    if (!sim.bakeGround.length && !sim.bakeWall.length && !sim.bakeThing.length && this.strips >= sim.strips) return
+    // the courtyard copy, clipped to each layer's own rectangle as the layer itself is
+    const b = this.bb
+    b.save()
+    b.beginPath()
+    b.rect(GX0, GY0, GX1 - GX0, GY1 - GY0)
+    b.clip()
+    for (const p of sim.bakeGround) {
+      this.groundShred(p, this.gg)
+      this.groundShred(p, b)
+    }
     sim.bakeGround.length = 0
-    for (const p of sim.bakeWall) this.wallShred(p)
-    sim.bakeWall.length = 0
-    for (const t of sim.bakeThing) this.groundThing(t)
+    for (const t of sim.bakeThing) {
+      this.groundThing(t, this.gg)
+      this.groundThing(t, b)
+    }
     sim.bakeThing.length = 0
+    b.restore()
+    b.save()
+    b.beginPath()
+    b.rect(DX0, DY0, DX1 - DX0, DY1 - DY0)
+    b.clip()
+    for (const p of sim.bakeWall) {
+      this.wallShred(p, this.dg)
+      this.wallShred(p, b)
+    }
+    sim.bakeWall.length = 0
     while (this.strips < sim.strips) {
       this.strips++
       paintStrip(this.dg, this.strips as 1 | 2, this.txt)
+      paintStrip(b, this.strips as 1 | 2, this.txt)
     }
+    b.restore()
   }
 
-  groundShred(p: Shred) {
-    const g = this.gg
+  groundShred(p: Shred, g: CanvasRenderingContext2D) {
     const red = p.col === 0 && (p.shape + p.born * 7) % 1 < 0.62 ? true : p.col === 0 && Math.cos(p.phi) > 0
     const sh = SHAPES[p.shape]
     const c = Math.cos(p.rot)
@@ -133,8 +223,7 @@ export class Renderer {
     g.fill()
   }
 
-  wallShred(p: Shred) {
-    const g = this.dg
+  wallShred(p: Shred, g: CanvasRenderingContext2D) {
     const sh = SHAPES[p.shape]
     const c = Math.cos(p.rot)
     const s = Math.sin(p.rot)
@@ -149,8 +238,7 @@ export class Renderer {
     g.fill()
   }
 
-  groundThing(t: Thing) {
-    const g = this.gg
+  groundThing(t: Thing, g: CanvasRenderingContext2D) {
     g.save()
     g.translate(t.x, t.y)
     g.scale(1, 0.6)
@@ -230,9 +318,15 @@ export class Renderer {
   // ---------- the frame ----------
   /** dev: time spent per section (ms, summed) when set */
   prof: Record<string, number> | null = null
+  /** dev: rasterise after every section so each one is charged its own cost */
+  profFlush = false
   private t0 = 0
   private mark(name: string) {
     if (!this.prof) return
+    if (this.profFlush) {
+      this.g.getImageData(0, 0, 1, 1)
+      this.lg.getImageData(0, 0, 1, 1)
+    }
     const t = performance.now()
     if (name) this.prof[name] = (this.prof[name] ?? 0) + t - this.t0
     this.t0 = t
@@ -245,17 +339,14 @@ export class Renderer {
     const g = this.g
     const d = this.dpr
     const k = d * this.s
-    const [shx, shy] = reduced ? [0, 0] : sim.shakeXY()
+    // the shake in whole device pixels: the courtyard copy then stays an unfiltered 1:1 blit
+    const [shx, shy] = reduced ? [0, 0] : sim.shakeXY().map((v) => Math.round(v * k) / k)
     g.setTransform(1, 0, 0, 1, 0, 0)
     g.globalCompositeOperation = 'source-over'
     g.globalAlpha = 1
-    g.drawImage(this.bg, (-this.M + shx * this.s) * d, (-this.M + shy * this.s) * d)
+    g.drawImage(this.bg, Math.round((-this.M + shx * this.s) * d), Math.round((-this.M + shy * this.s) * d))
     g.setTransform(k, 0, 0, k, (this.ox + shx * this.s) * d, (this.oy + shy * this.s) * d)
     this.base = g.getTransform()
-    // persistent layers
-    g.drawImage(this.decal, DX0, DY0, DX1 - DX0, DY1 - DY0)
-    this.mark('decal')
-    g.drawImage(this.ground, GX0, GY0, GX1 - GX0, GY1 - GY0)
     this.mark('bg')
     this.scuffs(g, sim)
     this.mark('scuffs')
@@ -272,8 +363,17 @@ export class Renderer {
     this.mark('lightmap')
     g.setTransform(1, 0, 0, 1, 0, 0)
     g.globalCompositeOperation = 'multiply'
-    g.imageSmoothingEnabled = true
-    g.drawImage(this.lm, 0, 0, this.lm.width * 4 * d, this.lm.height * 4 * d)
+    if (this.luK) {
+      const u = this.lug
+      u.globalCompositeOperation = 'copy'
+      u.drawImage(this.lm, 0, 0, this.lm.width * 4 * this.luK, this.lm.height * 4 * this.luK)
+      g.imageSmoothingEnabled = false
+      g.drawImage(this.lu, 0, 0, this.lu.width * LU_UP, this.lu.height * LU_UP)
+      g.imageSmoothingEnabled = true
+    } else {
+      g.imageSmoothingEnabled = true
+      g.drawImage(this.lm, 0, 0, this.lm.width * 4 * d, this.lm.height * 4 * d)
+    }
     g.globalCompositeOperation = 'source-over'
     this.mark('multiply')
     const toScene = () => g.setTransform(k, 0, 0, k, (this.ox + shx * this.s) * d, (this.oy + shy * this.s) * d)
@@ -542,7 +642,10 @@ export class Renderer {
     const pink = new Path2D()
     const gold = new Path2D()
     const ash = new Path2D()
+    // thinned on a slow phone: a fixed share of them, chosen by when each was born, so none flickers
+    const keep = this.lod >= 0.7 ? 1 : 0.5 + (this.lod - 0.4) * (0.5 / 0.3)
     for (const p of sim.shreds) {
+      if (keep < 1 && ((p.born * 977.13 + p.shape * 0.37) % 1) > keep) continue
       const cphi = Math.cos(p.phi)
       const sy = Math.max(0.14, Math.abs(cphi))
       const c = Math.cos(p.rot)
@@ -570,26 +673,49 @@ export class Renderer {
 
   smoke(g: CanvasRenderingContext2D, sim: Sim) {
     const S = this.sp.smoke
+    // the puffs come from the ready-sized blobs, copied 1:1 on whole device pixels (no filtering per puff)
+    const m = g.getTransform()
+    const puff = (set: HTMLCanvasElement[], src: HTMLCanvasElement, x: number, y: number, r: number) => {
+      const i = Math.round(Math.log((2 * r * m.a) / BLOB0) / BLOB_LN)
+      if (i >= set.length) {
+        g.setTransform(m)
+        g.drawImage(src, x - r, y - r, r * 2, r * 2)
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        return
+      }
+      const c = set[Math.max(0, i)]
+      g.drawImage(c, Math.round(m.a * x + m.e - c.width / 2), Math.round(m.d * y + m.f - c.height / 2))
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    const faint = (1 - this.lod) * 0.2
     for (const q of sim.puffs) {
       const u = q.t / q.life
       const r = q.r0 + (q.r1 - q.r0) * Math.sqrt(u)
-      g.globalAlpha = Math.min(1, q.a0 * (1 - u * u) * 2.4)
-      g.drawImage(S.cv, q.x - r, q.y - r, r * 2, r * 2)
+      const a = Math.min(1, q.a0 * (1 - u * u) * 2.4)
+      if (a < faint) continue
+      g.globalAlpha = a
+      puff(this.blobs[0], S.cv, q.x, q.y, r)
     }
+    this.mark('puffs')
     // a bang lights its own smoke
+    // (added light: the flashes' shares sum, so each puff is drawn once at the total)
     g.globalCompositeOperation = 'lighter'
-    for (const f of sim.flashes) {
-      const u = 1 - f.t / f.life
+    if (sim.flashes.length && this.lod >= 0.85)
       for (const q of sim.puffs) {
-        const dd = Math.hypot(q.x - f.x, q.y - f.y)
-        if (dd > 150) continue
+        let a = 0
+        for (const f of sim.flashes) {
+          const dd = Math.hypot(q.x - f.x, q.y - f.y)
+          if (dd < 150) a += (1 - f.t / f.life) * (1 - dd / 150)
+        }
+        if (a <= 0) continue
         const r = q.r0 + (q.r1 - q.r0) * Math.sqrt(q.t / q.life)
-        g.globalAlpha = q.a0 * (1 - q.t / q.life) * u * (1 - dd / 150) * 0.8
-        g.drawImage(this.sp.warm.cv, q.x - r, q.y - r, r * 2, r * 2)
+        g.globalAlpha = Math.min(1, q.a0 * (1 - q.t / q.life) * a * 0.8)
+        puff(this.blobs[1], this.sp.warm.cv, q.x, q.y, r)
       }
-    }
+    g.setTransform(m)
     g.globalCompositeOperation = 'source-over'
     g.globalAlpha = 1
+    this.mark('warm')
     // the thread of a match gone out
     if (sim.thread.length > 1) {
       g.lineWidth = 1.1
@@ -636,20 +762,38 @@ export class Renderer {
     g.setTransform(q * this.s, 0, 0, q * this.s, q * (this.ox + shx * this.s), q * (this.oy + shy * this.s))
     // the yard's corners fall off into the dark
     const e = this.edges()
-    const vg = g.createRadialGradient(205, 470, 160, 205, 470, 640)
-    vg.addColorStop(0, 'rgba(0,0,0,0)')
-    vg.addColorStop(1, 'rgba(0,0,0,0.55)')
-    g.fillStyle = vg
+    if (!this.vg) {
+      this.vg = g.createRadialGradient(205, 470, 160, 205, 470, 640)
+      this.vg.addColorStop(0, 'rgba(0,0,0,0)')
+      this.vg.addColorStop(1, 'rgba(0,0,0,0.55)')
+    }
+    g.fillStyle = this.vg
     g.fillRect(e.x0 - 20, e.y0 - 20, e.x1 - e.x0 + 40, e.y1 - e.y0 + 40)
     g.globalCompositeOperation = 'lighter'
+    const m = g.getTransform()
     const glow = (x: number, y: number, r: number, col: string, a: number) => {
       if (a <= 0.003) return
-      const gr = g.createRadialGradient(x, y, 0, x, y, r)
-      gr.addColorStop(0, col.replace('A', String(a)))
-      gr.addColorStop(0.35, col.replace('A', String(a * 0.6)))
-      gr.addColorStop(1, col.replace('A', '0'))
-      g.fillStyle = gr
-      g.fillRect(x - r, y - r, r * 2, r * 2)
+      if (a > 1) {
+        // brighter than one: the stops clip, so this one is built as it is
+        const gr = g.createRadialGradient(x, y, 0, x, y, r)
+        gr.addColorStop(0, col.replace('A', String(a)))
+        gr.addColorStop(0.35, col.replace('A', String(a * 0.6)))
+        gr.addColorStop(1, col.replace('A', '0'))
+        g.fillStyle = gr
+        g.fillRect(x - r, y - r, r * 2, r * 2)
+        return
+      }
+      // a unit glow per colour, built once, placed by the transform and faded by the alpha
+      g.fillStyle = this.unit(g, col, [
+        [0, col.replace('A', '1')],
+        [0.35, col.replace('A', '0.6')],
+        [1, col.replace('A', '0')],
+      ])
+      g.globalAlpha = a
+      g.setTransform(m.a * r, 0, 0, m.d * r, m.a * x + m.e, m.d * y + m.f)
+      g.fillRect(-1, -1, 2, 2)
+      g.setTransform(m)
+      g.globalAlpha = 1
     }
     // the lamp, top right
     glow(362, 34, 300, 'rgba(255,196,107,A)', 0.7)
@@ -691,11 +835,13 @@ export class Renderer {
   emissive(g: CanvasRenderingContext2D, sim: Sim) {
     // the lamp bulb
     g.globalCompositeOperation = 'lighter'
-    const bulb = g.createRadialGradient(362, 31, 0, 362, 31, 14)
-    bulb.addColorStop(0, 'rgba(255,236,190,1)')
-    bulb.addColorStop(0.3, 'rgba(255,200,120,0.6)')
-    bulb.addColorStop(1, 'rgba(255,180,90,0)')
-    g.fillStyle = bulb
+    if (!this.bulb) {
+      this.bulb = g.createRadialGradient(362, 31, 0, 362, 31, 14)
+      this.bulb.addColorStop(0, 'rgba(255,236,190,1)')
+      this.bulb.addColorStop(0.3, 'rgba(255,200,120,0.6)')
+      this.bulb.addColorStop(1, 'rgba(255,180,90,0)')
+    }
+    g.fillStyle = this.bulb
     g.fillRect(346, 15, 32, 32)
     g.globalCompositeOperation = 'source-over'
     // the window
@@ -737,12 +883,12 @@ export class Renderer {
       const on = sim.alarms[i] >= 0 && this.blink(sim)
       const [lx, ly] = s.lamp
       if (on) {
-        const gr = g.createRadialGradient(lx, ly, 0, lx, ly, 30)
-        gr.addColorStop(0, 'rgba(255,230,150,1)')
-        gr.addColorStop(0.25, 'rgba(255,160,30,0.8)')
-        gr.addColorStop(1, 'rgba(255,120,0,0)')
-        g.fillStyle = gr
-        g.fillRect(lx - 30, ly - 30, 60, 60)
+        const gr = this.unit(g, 'lamp', [
+          [0, 'rgba(255,230,150,1)'],
+          [0.25, 'rgba(255,160,30,0.8)'],
+          [1, 'rgba(255,120,0,0)'],
+        ])
+        this.disc(g, gr, lx, ly, 30)
         g.fillStyle = 'rgba(255,210,100,1)'
         g.fillRect(lx - 4 * s.k, ly - 5.5 * s.k, 8 * s.k, 11 * s.k)
       } else {
@@ -757,21 +903,21 @@ export class Renderer {
       if (t.kind === 'dud' && t.lit > 0) {
         const ex = t.x - Math.cos(t.ang) * 10
         const ey = t.y - Math.sin(t.ang) * 10 * (t.resting ? 0.75 : 1)
-        const gr = g.createRadialGradient(ex, ey, 0, ex, ey, 5)
-        gr.addColorStop(0, `rgba(255,140,60,${0.9 * t.lit})`)
-        gr.addColorStop(1, 'rgba(255,80,20,0)')
-        g.fillStyle = gr
-        g.fillRect(ex - 5, ey - 5, 10, 10)
+        const gr = this.unit(g, 'ember', [
+          [0, 'rgba(255,140,60,0.9)'],
+          [1, 'rgba(255,80,20,0)'],
+        ])
+        this.disc(g, gr, ex, ey, 5, t.lit)
       }
     // the fuse's burning point
     if (sim.phase === 'tail' || sim.phase === 'run' || sim.phase === 'quiet') {
       const [x, y] = sim.at(sim.headA)
-      const gr = g.createRadialGradient(x, y, 0, x, y, 9)
-      gr.addColorStop(0, 'rgba(255,250,220,1)')
-      gr.addColorStop(0.3, 'rgba(255,190,90,0.8)')
-      gr.addColorStop(1, 'rgba(255,120,30,0)')
-      g.fillStyle = gr
-      g.fillRect(x - 9, y - 9, 18, 18)
+      const gr = this.unit(g, 'head', [
+        [0, 'rgba(255,250,220,1)'],
+        [0.3, 'rgba(255,190,90,0.8)'],
+        [1, 'rgba(255,120,30,0)'],
+      ])
+      this.disc(g, gr, x, y, 9)
     }
     // sparks
     for (const s of sim.sparks) {
@@ -790,13 +936,13 @@ export class Renderer {
     for (const f of sim.flashes) {
       const u = 1 - f.t / f.life
       const r = f.r * (f.big ? 1 + (1 - u) * 0.8 : 1)
-      const gr = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, r)
-      gr.addColorStop(0, `rgba(255,255,240,${u})`)
-      gr.addColorStop(0.25, `rgba(255,235,170,${0.85 * u})`)
-      gr.addColorStop(0.6, `rgba(255,170,70,${0.35 * u})`)
-      gr.addColorStop(1, 'rgba(255,120,40,0)')
-      g.fillStyle = gr
-      g.fillRect(f.x - r, f.y - r, r * 2, r * 2)
+      const gr = this.unit(g, 'flash', [
+        [0, 'rgba(255,255,240,1)'],
+        [0.25, 'rgba(255,235,170,0.85)'],
+        [0.6, 'rgba(255,170,70,0.35)'],
+        [1, 'rgba(255,120,40,0)'],
+      ])
+      this.disc(g, gr, f.x, f.y, r, u)
     }
     g.globalCompositeOperation = 'source-over'
   }

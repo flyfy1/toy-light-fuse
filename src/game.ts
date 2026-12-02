@@ -222,6 +222,7 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame)
     acc += Math.min(0.1, (now - last) / 1000)
+    if (!document.hidden) r.govern(now - last)
     last = now
     while (acc >= DT) {
       sim.step(DT)
@@ -383,7 +384,14 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
         for (let k = 0; k < 4 && sim.phase === 'hang'; k++) lightFuse()
         const steps: number[] = []
         const draws: number[] = []
+        // the frame plus its rasterisation: a 1 px read makes the canvas play its recorded ops now
+        const rasters: number[] = []
+        let things = 0
+        let puffs = 0
         r.prof = {}
+        r.profFlush = Q.get('flush') === '1'
+        // the governor's floor, forced (it only runs in play)
+        if (Q.get('lod')) r.lod = Number(Q.get('lod'))
         for (let i = 0; i < 60 * 20 && sim.phase !== 'after'; i++) {
           const t0 = performance.now()
           sim.step(DT)
@@ -392,11 +400,15 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
             const t1 = performance.now()
             r.frame(sim, REDUCED)
             draws.push(performance.now() - t1)
+            r.g.getImageData(0, 0, 1, 1)
+            rasters.push(performance.now() - t1)
+            things = Math.max(things, sim.things.length)
+            puffs = Math.max(puffs, sim.puffs.length)
           }
         }
         const run1 = steps.slice(-90)
         const stat = (a: number[]) => ({ n: a.length, mean: a.reduce((s, x) => s + x, 0) / Math.max(1, a.length), p95: [...a].sort((p, q) => p - q)[Math.floor(a.length * 0.95)] ?? 0, max: Math.max(0, ...a) })
-        ;(window as unknown as { __boomPerf: unknown }).__boomPerf = { len: sim.len, simLastSecond: stat(run1), simAll: stat(steps), draw: stat(draws), shreds: sim.shreds.length, prof: r.prof }
+        ;(window as unknown as { __boomPerf: unknown }).__boomPerf = { len: sim.len, simLastSecond: stat(run1), simAll: stat(steps), draw: stat(draws), raster: stat(rasters), things, puffs, shreds: sim.shreds.length, prof: r.prof }
         r.prof = null
         break
       }

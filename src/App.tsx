@@ -4,7 +4,7 @@ import { Hint } from './components/Hint'
 import { Tag } from './components/Tag'
 import { applyMeta, t, tx } from './i18n'
 import { startAnalytics, track } from './analytics'
-import { landing, live, peakEvery, trackLanding } from './share'
+import { arrive, landing, live, peakEvery, trackLanding } from './share'
 import { startGame, type GameApi } from './game'
 
 const Q = new URLSearchParams(location.search)
@@ -26,6 +26,8 @@ export default function App() {
     applyMeta('boom')
     startAnalytics('boom')
     trackLanding()
+    // a portal visit (snip's red scraps on the floor): a tag where the line toast sits, before anything is lit
+    arrive('boom', ['top-16', 'bg-[#FFF6E6] text-[#7E150F] font-medium'])
     const g = startGame(ref.current!, {
       onFirst() {
         setTouched(true)

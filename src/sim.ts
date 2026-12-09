@@ -1013,7 +1013,11 @@ export class Sim {
     m.down = false
     if (m.st === 'strike') {
       this.endStroke()
-      if (m.st === 'strike') m.st = 'box'
+      if (m.st === 'strike') {
+        m.st = 'box'
+        // dragged from the box up to the string without striking: the finger arrives with nothing lit
+        if (this.phase === 'hang' && this.onString(m.fx, m.fy)) this.ev.push({ k: 'finger' })
+      }
     }
   }
 

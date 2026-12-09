@@ -208,6 +208,27 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
     const [x, y] = toDesign(e)
     sim.down(x, y, e.pointerType === 'mouse', stamp(e))
   }
+  // A finger that lands on the yard but within a fingertip of the Share or More pill is handed to the pill by the
+  // browser (Chrome's touch adjustment), and the striker strip is right above them on a phone: a strike that starts
+  // on the match head never reached the canvas. If the touch's own point is outside the control it was given to and
+  // the canvas is what lies under it, it is ours; the click that would follow a short one is dropped.
+  let adoptedAt = -1e9
+  const onDownElsewhere = (e: PointerEvent) => {
+    if (e.pointerType !== 'touch' || e.target === cv || !(e.target instanceof Element)) return
+    // a new touch on a control: whatever was adopted before is over (a dragged one never got its click)
+    adoptedAt = -1e9
+    const b = e.target.getBoundingClientRect()
+    if (e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) return
+    if (document.elementFromPoint(e.clientX, e.clientY) !== cv) return
+    adoptedAt = performance.now()
+    onDown(e)
+  }
+  const onClickElsewhere = (e: MouseEvent) => {
+    if (performance.now() - adoptedAt > 800 || e.target === cv) return
+    adoptedAt = -1e9
+    e.preventDefault()
+    e.stopPropagation()
+  }
   const onMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' && e.pointerId !== pid) return
     const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
@@ -260,6 +281,8 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
   if (DEV) (window as unknown as { __boom: unknown }).__boom = { sim, ready: true }
 
   cv.addEventListener('pointerdown', onDown)
+  addEventListener('pointerdown', onDownElsewhere, true)
+  addEventListener('click', onClickElsewhere, true)
   addEventListener('pointermove', onMove)
   addEventListener('pointerup', onUp)
   addEventListener('pointercancel', onUp)
@@ -452,6 +475,8 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
       cancelAnimationFrame(raf)
       alarmStop.forEach((s) => s?.())
       cv.removeEventListener('pointerdown', onDown)
+      removeEventListener('pointerdown', onDownElsewhere, true)
+      removeEventListener('click', onClickElsewhere, true)
       removeEventListener('pointermove', onMove)
       removeEventListener('pointerup', onUp)
       removeEventListener('pointercancel', onUp)

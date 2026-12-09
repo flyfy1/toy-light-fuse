@@ -87,7 +87,7 @@ const ja: typeof en = {
   name_boom: '爆竹に火を',
   desc_boom:
     '爆竹禁止の団地の中庭に、赤い爆竹がひと連ぶら下がっている。マッチは速く擦り、火はゆっくり運ぶ。導火線に触れれば、ひと連まるごと勝手に鳴り、地面が赤い紙で埋まる。登録なしの小さな物理おもちゃ。',
-  hint_boom: '箱の横でマッチを速く擦る · 火はゆっくり運ぶ',
+  hint_boom: '箱の側面でマッチを速く擦る · 火はゆっくり運ぶ',
   boom_count: '{n} 発',
   boom_notice: '当団地内\n花火・爆竹\n禁止',
   boom_notice_by: '管理組合',
@@ -98,7 +98,7 @@ const ja: typeof en = {
   boom_dud_real: '本当に不発。',
   boom_fast: 'なぜ走る。火が消えた。',
   boom_burnt: 'あつっ。',
-  boom_finger: '指では点かない。マッチは地面にある。',
+  boom_finger: '指では火は点かない。マッチは足元にある。',
   boom_next: 'もうひと連つるす',
   boom_tag: '誰かが爆竹をひと連置いていった。マッチを擦って。',
 }

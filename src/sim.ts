@@ -20,6 +20,11 @@ export const MATCH_LEN = 50
 export const BURN_T = 9
 /** where a match rests on the box: head on the striker strip, stick up and to the right over the label */
 export const REST = { x: 268, y: 779, ang: -0.62 }
+/** the demo stroke: every DEMO_EVERY seconds the resting match runs DEMO_PX along the strip in DEMO_S (about
+ *  490 px/s: a scratch and a few sparks, not quite fast enough to light) and eases back */
+const DEMO_EVERY = 3
+const DEMO_S = 0.13
+const DEMO_PX = 64
 /** the angle a lit match is held at: head up and to the left, stick down to the fingers */
 const HOLD_ANG = 1.05
 /** a tube's angle off the string's axis (deg) */
@@ -137,6 +142,8 @@ export interface ThreadPt {
 }
 export type Ev =
   | { k: 'strike' }
+  /** a bare finger on the string with no match lit */
+  | { k: 'finger' }
   | { k: 'scratch' }
   | { k: 'snap' }
   | { k: 'out'; why: 'fast' | 'burnt' | 'snap' }
@@ -184,6 +191,11 @@ export class Sim {
   bangsThis = 0
   total = 0 // bangs shown on the counter
   firstTouch = -1
+  /** the match shows how it is struck until one has been lit (play only: off in stills and with reduced motion) */
+  demo = false
+  everLit = false
+  /** seconds since the last demo stroke or the last touch; the first stroke comes sooner */
+  demoT = DEMO_EVERY - 1.6
   // ---- particles ----
   shreds: Shred[] = []
   puffs: Puff[] = []
@@ -895,6 +907,7 @@ export class Sim {
     m.mouse = mouse
     m.fx = x
     m.fy = y
+    this.demoT = 0
     const pad = 26
     const onBox = x > BOX.x0 - pad && x < BOX.x1 + pad && y > BOX.y0 - pad - 20 && y < BOX.y1 + pad
     if (m.st === 'box' && onBox) {
@@ -907,8 +920,18 @@ export class Sim {
       return
     }
     // a lit match on a phone follows the finger from wherever it lands, so a tap is a carry, not a tap
-    if (!this.lit() || mouse) this.tap(x, y)
+    if (!this.lit() || mouse) {
+      const hit = this.tap(x, y)
+      // a bare finger on the hanging string or its fuse: it does not light that way
+      if (!hit && !this.lit() && this.phase === 'hang' && this.onString(x, y)) this.ev.push({ k: 'finger' })
+    }
     if (m.st === 'carry') m.trail = [{ t, x: m.x, y: m.y }]
+  }
+
+  /** within a fingertip (30 px) of the string or the fuse hanging under it */
+  onString(x: number, y: number) {
+    for (let i = 0; i < N_ALL; i++) if (Math.hypot(x - this.px[i], y - this.py[i]) < 30) return true
+    return false
   }
 
   /** the head's speed over the last 50 ms of pointer samples (px/s), 0 once the pointer has been still */
@@ -1013,6 +1036,7 @@ export class Sim {
   light() {
     const m = this.m
     m.st = 'flare'
+    this.everLit = true
     m.stT = 0
     m.t = 0
     m.s = 1
@@ -1112,6 +1136,22 @@ export class Sim {
       return
     }
     if (m.st === 'box') {
+      if (this.demo && !this.everLit && !m.down && this.phase === 'hang') {
+        this.demoT += dt
+        const u = (this.demoT - DEMO_EVERY) / DEMO_S
+        if (u >= 1) {
+          // the end of the stroke: a few sparks off the strip (silent, no scuff: nobody touched it), and back it goes
+          this.demoT = 0
+          m.x = REST.x + DEMO_PX
+          for (let i = 0; i < 7; i++)
+            this.sparks.push({ x: m.x + this.r(-2, 2), y: m.y - 2, vx: this.r(-40, 170), vy: this.r(-200, -40), t: 0, life: this.r(0.14, 0.3) })
+          return
+        }
+        if (u >= 0) {
+          m.x = REST.x + DEMO_PX * u * u * (3 - 2 * u)
+          return
+        }
+      }
       m.x += (REST.x - m.x) * Math.min(1, dt * 10)
       return
     }

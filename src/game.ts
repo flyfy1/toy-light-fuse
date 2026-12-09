@@ -45,6 +45,8 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
   if (!shot) {
     sim.clock = () => performance.now() / 1000
     sim.total = sim.totalBefore = saved()
+    // until a match has been lit, the one on the box shows the stroke by itself (not in stills, not with reduced motion)
+    sim.demo = !REDUCED
   }
   if (DEV && Q.get('kick')) sim.kick = Number(Q.get('kick'))
   const zh = locale === 'zh-CN'
@@ -90,6 +92,10 @@ export function startGame(cv: HTMLCanvasElement, hooks: GameHooks): GameApi {
         break
       case 'scratch':
         snd.scratch()
+        break
+      case 'finger':
+        snd.tick()
+        once('boom_finger')
         break
       case 'snap':
         snd.snap()

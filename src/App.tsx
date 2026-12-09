@@ -17,6 +17,14 @@ export default function App() {
   const ref = useRef<HTMLCanvasElement>(null)
   const api = useRef<GameApi | null>(null)
   const [touched, setTouched] = useState(false)
+  // the hint sits on the wall just above the pavement: its default place (80 px from the bottom) is on top of the
+  // matchbox, the one thing it is telling you to use
+  const [hintTop, setHintTop] = useState(() => Math.round(window.innerHeight * 0.745))
+  useEffect(() => {
+    const on = () => setHintTop(Math.round(window.innerHeight * 0.745))
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
   const [count, setCount] = useState<{ n: number; bump: number }>({ n: 0, bump: 0 })
   const [line, setLine] = useState<Line | null>(null)
   const [canNext, setCanNext] = useState(false)
@@ -94,7 +102,7 @@ export default function App() {
           </button>
         </div>
       )}
-      {!SHOT && <Hint text={t('hint_boom')} hidden={touched} toy="boom" />}
+      {!SHOT && <Hint text={t('hint_boom')} hidden={touched} toy="boom" top={hintTop} />}
       {tag && <Tag text={tag} className="top-14" paper="bg-[#FFF6E6] text-[#7E150F] font-medium" />}
       {!SHOT && <MoreMenu current="boom" />}
     </>

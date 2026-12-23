@@ -60,3 +60,8 @@ body.about-open #about {
 .boom-line { animation: boom-fade 3000ms ease-out forwards; }
 @keyframes boom-in { 0% { opacity: 0; transform: translateY(10px) scale(.96); } 100% { opacity: 1; transform: none; } }
 .boom-next { animation: boom-in 260ms ease-out both; }
+
+/* Phones: the matchbox sits at the bottom right, where the family pill would cover it, so the pill stands above it. */
+@media (max-width: 700px) {
+  .toy-family { margin-bottom: 92px; }
+}
